@@ -1,3 +1,4 @@
+use gtk4_layer_shell::{Layer, LayerShell};
 use relm4::gtk::prelude::*;
 use relm4::prelude::*;
 use crate::overlay::{OverlayModel, OverlayMsg, OverlayOutput};

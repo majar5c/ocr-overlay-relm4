@@ -116,26 +116,21 @@ impl SimpleComponent for OverlayModel {
                         // Fully transparent
                     }
                     AppState::RegionSelecting => {
-                        // 1. Semi-transparent dark background tint
-                        cr.set_source_rgba(0.0, 0.0, 0.0, 0.35);
-                        cr.rectangle(0.0, 0.0, width as f64, height as f64);
-                        cr.fill().unwrap();
-
-                        // 2. Drag selection rectangle (rubberband box)
                         if let (Some((x1, y1)), Some((x2, y2))) = (st.drag_start, st.drag_current) {
                             let rx = x1.min(x2);
                             let ry = y1.min(y2);
                             let rw = (x2 - x1).abs();
                             let rh = (y2 - y1).abs();
 
-                            if rw > 0.0 && rh > 0.0 {
-                                // Clear inner rectangle so underlying screen is revealed
-                                cr.save().unwrap();
-                                cr.set_operator(cairo::Operator::Clear);
-                                cr.rectangle(rx, ry, rw, rh);
-                                cr.fill().unwrap();
-                                cr.restore().unwrap();
+                            // Draw dark tint everywhere EXCEPT inside (rx, ry, rw, rh)
+                            cr.set_fill_rule(cairo::FillRule::EvenOdd);
+                            cr.set_source_rgba(0.0, 0.0, 0.0, 0.35);
+                            cr.rectangle(0.0, 0.0, width as f64, height as f64);
+                            cr.rectangle(rx, ry, rw, rh);
+                            cr.fill().unwrap();
+                            cr.set_fill_rule(cairo::FillRule::Winding);
 
+                            if rw > 0.0 && rh > 0.0 {
                                 // Border outline (blue accent #3399ff)
                                 cr.set_source_rgba(0.2, 0.6, 1.0, 0.95);
                                 cr.set_line_width(2.0);
@@ -156,7 +151,12 @@ impl SimpleComponent for OverlayModel {
                                 let _ = cr.show_text(&dim_text);
                             }
                         } else {
-                            // Instruction prompt at top center
+                            // Fullscreen dark tint when not dragging yet
+                            cr.set_source_rgba(0.0, 0.0, 0.0, 0.35);
+                            cr.rectangle(0.0, 0.0, width as f64, height as f64);
+                            cr.fill().unwrap();
+
+                            // Instruction prompt at top center (white text)
                             let hint = "Click and drag to select region • Press Esc to cancel";
                             cr.set_source_rgba(1.0, 1.0, 1.0, 0.9);
                             cr.select_font_face(
@@ -166,7 +166,6 @@ impl SimpleComponent for OverlayModel {
                             );
                             cr.set_font_size(15.0);
 
-                            // Approximate centering
                             let w_f = width as f64;
                             cr.move_to(w_f / 2.0 - 180.0, 40.0);
                             let _ = cr.show_text(hint);
