@@ -1,7 +1,10 @@
-use gtk4_layer_shell::{Layer, LayerShell};
 use relm4::gtk::prelude::*;
 use relm4::prelude::*;
 use crate::overlay::{OverlayModel, OverlayMsg, OverlayOutput};
+use crate::ocr::PaddleOcrEngine;
+use crate::capture::ScreenCaptureBackend;
+use crate::pipeline::ProcessingPipeline;
+use crate::config::AppConfig;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AppState {
@@ -36,6 +39,9 @@ pub struct AppModel {
     pub overlay: Controller<OverlayModel>,
     pub main_window: gtk::Window,
     pub selected_region: Option<(i32, i32, i32, i32)>,
+    pub ocr_engine: PaddleOcrEngine,
+    pub capture_backend: ScreenCaptureBackend,
+    pub pipeline: ProcessingPipeline,
 }
 
 #[derive(Debug)]
@@ -158,6 +164,11 @@ impl SimpleComponent for AppModel {
                 OverlayOutput::CancelSelection => AppMsg::CancelSelection,
             });
 
+        let capture_backend = ScreenCaptureBackend::new();
+        let config = AppConfig::default();
+        let ocr_engine = PaddleOcrEngine::new(config.clone());
+        let pipeline = ProcessingPipeline::new(config);
+
         let model = AppModel {
             state: AppState::Idle,
             last_latency_ms: 0,
@@ -165,6 +176,9 @@ impl SimpleComponent for AppModel {
             overlay,
             main_window: root.clone(),
             selected_region: None,
+            ocr_engine,
+            capture_backend,
+            pipeline,
         };
 
         let widgets = view_output!();
@@ -189,20 +203,30 @@ impl SimpleComponent for AppModel {
                 println!("Stopping Capture");
                 self.main_window.set_visible(true);
                 self.state = AppState::Idle;
+                let _ = self.overlay.emit(OverlayMsg::ClearOcrResults);
             }
             AppMsg::OcrCapture => {
-                if let AppState::OcrActive(OcrSubState::Standby) = self.state {
-                    println!("Triggering OCR...");
+                if matches!(self.state, AppState::OcrActive(OcrSubState::Standby) | AppState::OcrActive(OcrSubState::Displaying)) {
+                    println!("Triggering OCR extraction & pipeline execution...");
+                    let (x, y, w, h) = self.selected_region.unwrap_or((0, 0, 800, 600));
+                    match self.ocr_engine.recognize(vec![], x, y, w, h) {
+                        Ok(raw_output) => {
+                            let processed = self.pipeline.process(raw_output);
+                            self.last_latency_ms = processed.latency_ms;
+                            println!("OCR completed in {}ms, detected {} text blocks.", processed.latency_ms, processed.boxes.len());
+                            let _ = self.overlay.emit(OverlayMsg::UpdateOcrResults(processed));
+                        }
+                        Err(e) => {
+                            println!("OCR recognition failed: {}", e);
+                        }
+                    }
                     self.state = AppState::OcrActive(OcrSubState::Displaying);
-                    self.last_latency_ms = 450;
-                } else if let AppState::OcrActive(OcrSubState::Displaying) = self.state {
-                     println!("Refreshing OCR...");
-                     self.last_latency_ms = 380;
                 }
             }
             AppMsg::OcrCaptureStop => {
                 if let AppState::OcrActive(OcrSubState::Displaying) = self.state {
                     println!("Clearing OCR Overlay");
+                    let _ = self.overlay.emit(OverlayMsg::ClearOcrResults);
                     self.state = AppState::OcrActive(OcrSubState::Standby);
                 }
             }

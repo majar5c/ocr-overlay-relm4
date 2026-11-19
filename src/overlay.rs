@@ -1,4 +1,5 @@
 use crate::app::{AppState, OcrSubState};
+use crate::models::OcrEngineOutput;
 use gtk4::prelude::*;
 use gtk4_layer_shell::LayerShell;
 use relm4::prelude::*;
@@ -10,11 +11,14 @@ pub struct SharedState {
     pub state: AppState,
     pub drag_start: Option<(f64, f64)>,
     pub drag_current: Option<(f64, f64)>,
+    pub ocr_output: Option<OcrEngineOutput>,
 }
 
 #[derive(Debug)]
 pub enum OverlayMsg {
     UpdateOverlay(AppState),
+    UpdateOcrResults(OcrEngineOutput),
+    ClearOcrResults,
     DragBegin(f64, f64),
     DragUpdate(f64, f64),
     DragEnd(f64, f64),
@@ -50,7 +54,6 @@ impl SimpleComponent for OverlayModel {
         root: Self::Root,
         sender: ComponentSender<Self>,
     ) -> ComponentParts<Self> {
-        // Initialize layer shell using trait methods on root window
         root.init_layer_shell();
         root.set_layer(gtk4_layer_shell::Layer::Overlay);
         root.set_anchor(gtk4_layer_shell::Edge::Top, true);
@@ -101,6 +104,7 @@ impl SimpleComponent for OverlayModel {
             state: init,
             drag_start: None,
             drag_current: None,
+            ocr_output: None,
         }));
 
         let widgets = view_output!();
@@ -122,14 +126,6 @@ impl SimpleComponent for OverlayModel {
                             let rw = (x2 - x1).abs();
                             let rh = (y2 - y1).abs();
 
-                            // Draw dark tint everywhere EXCEPT inside (rx, ry, rw, rh)
-                            cr.set_fill_rule(cairo::FillRule::EvenOdd);
-                            cr.set_source_rgba(0.0, 0.0, 0.0, 0.35);
-                            cr.rectangle(0.0, 0.0, width as f64, height as f64);
-                            cr.rectangle(rx, ry, rw, rh);
-                            cr.fill().unwrap();
-                            cr.set_fill_rule(cairo::FillRule::Winding);
-
                             if rw > 0.0 && rh > 0.0 {
                                 // Border outline (blue accent #3399ff)
                                 cr.set_source_rgba(0.2, 0.6, 1.0, 0.95);
@@ -137,7 +133,6 @@ impl SimpleComponent for OverlayModel {
                                 cr.rectangle(rx, ry, rw, rh);
                                 cr.stroke().unwrap();
 
-                                // Dimension text
                                 let dim_text = format!("{} × {}", rw as i32, rh as i32);
                                 cr.set_source_rgba(1.0, 1.0, 1.0, 0.95);
                                 cr.select_font_face(
@@ -175,35 +170,63 @@ impl SimpleComponent for OverlayModel {
                         // Transparent standby
                     }
                     AppState::OcrActive(OcrSubState::Displaying) => {
-                        // Render OCR results overlay box
-                        cr.set_source_rgba(0.08, 0.08, 0.08, 0.85);
-                        cr.rectangle(60.0, 60.0, 340.0, 90.0);
-                        cr.fill().unwrap();
+                        // Render OCR results bounding boxes and text
+                        if let Some(ref output) = st.ocr_output {
+                            for b in &output.boxes {
+                                cr.set_source_rgba(0.08, 0.08, 0.08, 0.88);
+                                cr.rectangle(
+                                    b.x as f64,
+                                    b.y as f64,
+                                    b.width as f64,
+                                    b.height as f64,
+                                );
+                                cr.fill().unwrap();
 
-                        cr.set_source_rgba(0.2, 0.8, 0.4, 1.0);
-                        cr.set_line_width(2.0);
-                        cr.rectangle(60.0, 60.0, 340.0, 90.0);
-                        cr.stroke().unwrap();
+                                cr.set_source_rgba(0.2, 0.8, 0.4, 0.95);
+                                cr.set_line_width(1.5);
+                                cr.rectangle(
+                                    b.x as f64,
+                                    b.y as f64,
+                                    b.width as f64,
+                                    b.height as f64,
+                                );
+                                cr.stroke().unwrap();
 
-                        cr.set_source_rgba(1.0, 1.0, 1.0, 1.0);
-                        cr.select_font_face(
-                            "Sans",
-                            cairo::FontSlant::Normal,
-                            cairo::FontWeight::Bold,
-                        );
-                        cr.set_font_size(14.0);
-                        cr.move_to(80.0, 100.0);
-                        let _ = cr.show_text("OCR Detected Text");
+                                cr.set_source_rgba(1.0, 1.0, 1.0, 1.0);
+                                cr.select_font_face(
+                                    "Sans",
+                                    cairo::FontSlant::Normal,
+                                    cairo::FontWeight::Bold,
+                                );
+                                cr.set_font_size(13.0);
+                                cr.move_to((b.x + 8) as f64, (b.y + 22) as f64);
+                                let _ = cr.show_text(&b.text);
+                            }
+                        } else {
+                            // Fallback placeholder if no results yet
+                            cr.set_source_rgba(0.08, 0.08, 0.08, 0.85);
+                            cr.rectangle(60.0, 60.0, 320.0, 60.0);
+                            cr.fill().unwrap();
 
-                        cr.set_font_size(12.0);
-                        cr.set_source_rgba(0.8, 0.8, 0.8, 1.0);
-                        cr.move_to(80.0, 125.0);
-                        let _ = cr.show_text("Sample OCR extracted text string...");
+                            cr.set_source_rgba(0.2, 0.8, 0.4, 1.0);
+                            cr.set_line_width(2.0);
+                            cr.rectangle(60.0, 60.0, 320.0, 60.0);
+                            cr.stroke().unwrap();
+
+                            cr.set_source_rgba(1.0, 1.0, 1.0, 1.0);
+                            cr.select_font_face(
+                                "Sans",
+                                cairo::FontSlant::Normal,
+                                cairo::FontWeight::Bold,
+                            );
+                            cr.set_font_size(14.0);
+                            cr.move_to(80.0, 95.0);
+                            let _ = cr.show_text("Trigger OCR to extract text");
+                        }
                     }
                 }
             });
 
-        // Drag gesture for region selection
         let drag = gtk::GestureDrag::new();
 
         let sender_b = sender.clone();
@@ -246,6 +269,9 @@ impl SimpleComponent for OverlayModel {
                 st.state = self.state;
                 st.drag_start = None;
                 st.drag_current = None;
+                if matches!(self.state, AppState::Idle) {
+                    st.ocr_output = None;
+                }
                 drop(st);
 
                 match self.state {
@@ -272,6 +298,18 @@ impl SimpleComponent for OverlayModel {
                         }
                     }
                 }
+                self.drawing_area.queue_draw();
+            }
+            OverlayMsg::UpdateOcrResults(output) => {
+                let mut st = self.shared_state.borrow_mut();
+                st.ocr_output = Some(output);
+                drop(st);
+                self.drawing_area.queue_draw();
+            }
+            OverlayMsg::ClearOcrResults => {
+                let mut st = self.shared_state.borrow_mut();
+                st.ocr_output = None;
+                drop(st);
                 self.drawing_area.queue_draw();
             }
             OverlayMsg::DragBegin(x, y) => {
