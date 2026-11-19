@@ -578,6 +578,7 @@ dependencies = [
 name = "ocr-overlay-relm4"
 version = "0.1.0"
 dependencies = [
+ "cairo-rs",
  "gtk4",
  "gtk4-layer-shell",
  "relm4",

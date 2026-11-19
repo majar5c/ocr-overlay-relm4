@@ -1,8 +1,13 @@
 mod app;
-
-use relm4::RelmApp;
+mod capture;
+mod config;
+mod models;
+mod ocr;
+mod overlay;
+mod pipeline;
 
 use crate::app::AppModel;
+use relm4::RelmApp;
 
 fn main() {
     let app = RelmApp::new("org.example.ocr_overlay");

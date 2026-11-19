@@ -112,3 +112,5 @@ Before marking any milestone complete, verify all critical test cases pass:
 ---
 ## 7. Additional instructions
 - Avoid directly editting `Cargo.toml`. Instead use `cargo add` to let cargo resolve dependencies for you.
+- Use cargo run after every refactoring before moving on. Ensure no unexpected errors are in the way.
+- Whenever a new feature compiles, wait for user response before preceeding.
