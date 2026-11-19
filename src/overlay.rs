@@ -8,14 +8,19 @@ pub enum OverlayMsg {
     UpdateOverlay(AppState),
 }
 
+#[derive(Debug)]
+pub enum OverlayOutput {
+    RegionSelected(i32, i32, i32, i32),
+    CancelSelection,
+}
+
 #[relm4::component(pub)]
 impl SimpleComponent for OverlayModel {
     type Init = AppState;
     type Input = OverlayMsg;
-    type Output = ();
+    type Output = OverlayOutput;
 
     view! {
-        #[name = "window"]
         gtk::Window {
             set_title: Some("OCR Overlay"),
             set_default_size: (800, 600),
@@ -47,28 +52,81 @@ impl SimpleComponent for OverlayModel {
     }
 
     fn init(init: Self::Init, root: Self::Root, sender: ComponentSender<Self>) -> ComponentParts<Self> {
-        let model = OverlayModel {
-            state: init,
-        };
+        // Initialize layer shell using trait methods on root window
+        root.init_layer_shell();
+        root.set_layer(gtk4_layer_shell::Layer::Overlay);
+        root.set_anchor(gtk4_layer_shell::Edge::Top, true);
+        root.set_anchor(gtk4_layer_shell::Edge::Bottom, true);
+        root.set_anchor(gtk4_layer_shell::Edge::Left, true);
+        root.set_anchor(gtk4_layer_shell::Edge::Right, true);
+        root.set_exclusive_zone(-1);
+        root.set_namespace(Some("ocr-overlay"));
 
-        let widgets = view_output!();
-
-        // Initialize layer shell using trait methods
-        widgets.window.init_layer_shell();
-        widgets.window.set_layer(gtk4_layer_shell::Layer::Overlay);
-        widgets.window.set_anchor(gtk4_layer_shell::Edge::Top, true);
-        widgets.window.set_anchor(gtk4_layer_shell::Edge::Bottom, true);
-        widgets.window.set_anchor(gtk4_layer_shell::Edge::Left, true);
-        widgets.window.set_anchor(gtk4_layer_shell::Edge::Right, true);
-        widgets.window.set_exclusive_zone(-1);
-        widgets.window.set_namespace(Some("ocr-overlay"));
-
-        widgets.window.connect_realize(move |w| {
+        root.connect_realize(move |w| {
             if let Some(surface) = w.surface() {
                 let empty = cairo::Region::create();
                 surface.set_input_region(Some(&empty));
             }
         });
+
+        // Key controller for Esc
+        let key_controller = gtk::EventControllerKey::new();
+        let sender_clone = sender.clone();
+        key_controller.connect_key_pressed(move |_, keyval, _, _| {
+            if keyval == gtk4::gdk::Key::Escape {
+                let _ = sender_clone.output(OverlayOutput::CancelSelection);
+                true.into()
+            } else {
+                false.into()
+            }
+        });
+        root.add_controller(key_controller);
+
+        // Drag gesture for region selection
+        let drag = gtk::GestureDrag::new();
+        let start_x = std::rc::Rc::new(std::cell::Cell::new(0.0));
+        let start_y = std::rc::Rc::new(std::cell::Cell::new(0.0));
+
+        let sx = start_x.clone();
+        let sy = start_y.clone();
+        drag.connect_drag_begin(move |_, x, y| {
+            sx.set(x);
+            sy.set(y);
+        });
+
+        let sx2 = start_x.clone();
+        let sy2 = start_y.clone();
+        let sender_clone2 = sender.clone();
+        drag.connect_drag_end(move |_, x, y| {
+            let x1 = sx2.get();
+            let y1 = sy2.get();
+            let x2 = x1 + x;
+            let y2 = y1 + y;
+
+            let rx = x1.min(x2);
+            let ry = y1.min(y2);
+            let rw = (x2 - x1).abs();
+            let rh = (y2 - y1).abs();
+
+            if rw > 10.0 && rh > 10.0 {
+                let _ = sender_clone2.output(OverlayOutput::RegionSelected(
+                    rx as i32,
+                    ry as i32,
+                    rw as i32,
+                    rh as i32,
+                ));
+            } else {
+                let _ = sender_clone2.output(OverlayOutput::CancelSelection);
+            }
+        });
+        root.add_controller(drag);
+
+        let model = OverlayModel {
+            state: init,
+            window: root.clone(),
+        };
+
+        let widgets = view_output!();
 
         ComponentParts { model, widgets }
     }
@@ -77,6 +135,27 @@ impl SimpleComponent for OverlayModel {
         match msg {
             OverlayMsg::UpdateOverlay(new_state) => {
                 self.state = new_state;
+                match self.state {
+                    AppState::Idle => {
+                        self.window.set_visible(false);
+                        self.window.set_keyboard_mode(gtk4_layer_shell::KeyboardMode::None);
+                    }
+                    AppState::RegionSelecting => {
+                        self.window.set_visible(true);
+                        self.window.set_keyboard_mode(gtk4_layer_shell::KeyboardMode::Exclusive);
+                        if let Some(surface) = self.window.surface() {
+                            surface.set_input_region(None);
+                        }
+                    }
+                    AppState::OcrActive(_) => {
+                        self.window.set_visible(true);
+                        self.window.set_keyboard_mode(gtk4_layer_shell::KeyboardMode::None);
+                        if let Some(surface) = self.window.surface() {
+                            let empty = cairo::Region::create();
+                            surface.set_input_region(Some(&empty));
+                        }
+                    }
+                }
             }
         }
     }
@@ -84,4 +163,5 @@ impl SimpleComponent for OverlayModel {
 
 pub struct OverlayModel {
     pub state: AppState,
+    pub window: gtk::Window,
 }

@@ -1,6 +1,6 @@
 use relm4::gtk::prelude::*;
 use relm4::prelude::*;
-use crate::overlay::{OverlayModel, OverlayMsg};
+use crate::overlay::{OverlayModel, OverlayMsg, OverlayOutput};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AppState {
@@ -32,8 +32,9 @@ pub struct AppModel {
     pub state: AppState,
     pub last_latency_ms: u64,
     pub current_model: String,
-    pub is_capturing: bool,
     pub overlay: Controller<OverlayModel>,
+    pub main_window: gtk::Window,
+    pub selected_region: Option<(i32, i32, i32, i32)>,
 }
 
 #[derive(Debug)]
@@ -44,6 +45,7 @@ pub enum AppMsg {
     OcrCapture,
     OcrCaptureStop,
     CancelSelection,
+    RegionSelected(i32, i32, i32, i32),
 }
 
 #[relm4::component(pub)]
@@ -53,6 +55,7 @@ impl SimpleComponent for AppModel {
     type Output = ();
 
     view! {
+        #[name = "main_window"]
         gtk::Window {
             set_title: Some("OCR Overlay Control"),
             set_default_size: (300, 350),
@@ -83,6 +86,14 @@ impl SimpleComponent for AppModel {
                         gtk::Label {
                             #[watch]
                             set_label: &format!("Latency: {}ms", model.last_latency_ms),
+                            set_halign: gtk::Align::Start,
+                        },
+                        gtk::Label {
+                            #[watch]
+                            set_label: &match model.selected_region {
+                                Some((x, y, w, h)) => format!("Region: [{}, {}, {}, {}]", x, y, w, h),
+                                None => "Region: None (Full Screen)".to_string(),
+                            },
                             set_halign: gtk::Align::Start,
                         },
                     }
@@ -141,14 +152,18 @@ impl SimpleComponent for AppModel {
     fn init(_: (), root: Self::Root, sender: ComponentSender<Self>) -> ComponentParts<Self> {
         let overlay = OverlayModel::builder()
             .launch(AppState::Idle)
-            .detach();
+            .forward(sender.input_sender(), |output| match output {
+                OverlayOutput::RegionSelected(x, y, w, h) => AppMsg::RegionSelected(x, y, w, h),
+                OverlayOutput::CancelSelection => AppMsg::CancelSelection,
+            });
 
         let model = AppModel {
             state: AppState::Idle,
             last_latency_ms: 0,
             current_model: "PaddleOCR (CPU)".to_string(),
-            is_capturing: false,
             overlay,
+            main_window: root.clone(),
+            selected_region: None,
         };
 
         let widgets = view_output!();
@@ -161,14 +176,17 @@ impl SimpleComponent for AppModel {
         match msg {
             AppMsg::StartRegionalCapture => {
                 println!("Starting Regional Capture");
+                self.main_window.set_visible(false);
                 self.state = AppState::RegionSelecting;
             }
             AppMsg::StartFullscreenCapture => {
                 println!("Starting Full-Screen Capture");
+                self.selected_region = None;
                 self.state = AppState::OcrActive(OcrSubState::Standby);
             }
             AppMsg::StopCapture => {
                 println!("Stopping Capture");
+                self.main_window.set_visible(true);
                 self.state = AppState::Idle;
             }
             AppMsg::OcrCapture => {
@@ -189,7 +207,14 @@ impl SimpleComponent for AppModel {
             }
             AppMsg::CancelSelection => {
                 println!("Cancelling Selection");
+                self.main_window.set_visible(true);
                 self.state = AppState::Idle;
+            }
+            AppMsg::RegionSelected(x, y, w, h) => {
+                println!("Region Selected: x={}, y={}, w={}, h={}", x, y, w, h);
+                self.selected_region = Some((x, y, w, h));
+                self.main_window.set_visible(true);
+                self.state = AppState::OcrActive(OcrSubState::Standby);
             }
         }
 
