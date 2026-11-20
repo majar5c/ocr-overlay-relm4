@@ -208,8 +208,12 @@ impl SimpleComponent for AppModel {
             AppMsg::OcrCapture => {
                 if matches!(self.state, AppState::OcrActive(OcrSubState::Standby) | AppState::OcrActive(OcrSubState::Displaying)) {
                     println!("Triggering OCR extraction & pipeline execution...");
+                    let image_data = match self.selected_region {
+                        Some((x, y, w, h)) => self.capture_backend.capture_region(x, y, w, h),
+                        None => self.capture_backend.capture_fullscreen(),
+                    };
                     let (x, y, w, h) = self.selected_region.unwrap_or((0, 0, 800, 600));
-                    match self.ocr_engine.recognize(vec![], x, y, w, h) {
+                    match self.ocr_engine.recognize(image_data, x, y, w, h) {
                         Ok(raw_output) => {
                             let processed = self.pipeline.process(raw_output);
                             self.last_latency_ms = processed.latency_ms;
