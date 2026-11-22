@@ -7,7 +7,12 @@ edition = "2021"
 cairo-rs = "0.22.11"
 gtk4 = "0.11.5"
 gtk4-layer-shell = "0.8.1"
-ocrs = "0.14.0"
+image = "0.25.10"
+imageproc = "0.25"
+oar-ocr = { version = "0.11.0", features = ["auto-download"] }
 relm4 = "0.11.0"
-rten = "0.28.0"
-ureq = "3.5.2"
+xcap = "0.9.10"
+
+[dev-dependencies]
+imageproc = "0.25"
+ab_glyph = "0.2"
