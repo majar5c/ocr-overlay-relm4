@@ -17,16 +17,23 @@ pub const FALLBACK_SCALE_FACTOR: f64 = 1.0;
 use gtk4::gio::prelude::ListModelExtManual;
 use gtk4::prelude::*;
 
-/// Returns the current logical-to-physical scale factor of the primary display.
+/// Returns the current logical-to-physical scale factor of the display.
+///
+/// For fullscreen captures the frame spans all outputs, so the maximum scale
+/// factor across all monitors is used.
 pub fn display_scale_factor() -> f64 {
+    let mut max_scale = FALLBACK_SCALE_FACTOR;
     if let Some(display) = gtk4::gdk::Display::default() {
         let monitors = display.monitors();
         let mut iter = monitors.iter::<gtk4::gdk::Monitor>();
-        if let Some(Ok(first)) = iter.next() {
-            return first.scale_factor() as f64;
+        while let Some(Ok(m)) = iter.next() {
+            let s = m.scale();
+            if s > max_scale {
+                max_scale = s;
+            }
         }
     }
-    FALLBACK_SCALE_FACTOR
+    max_scale
 }
 
 /// Converts a rectangle from logical (Wayland surface / overlay space)
