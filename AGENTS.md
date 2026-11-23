@@ -83,7 +83,7 @@ Agents implementing UI or state logic MUST strictly adhere to these states and t
    - Fallback: `zwlr_screencopy_manager_v1` for wlroots compositors when single-frame grabs are preferred.
    - **Never** invoke interactive screenshot portals that flash the screen or play shutter sounds on every `ocr_capture` trigger.
 3. **HiDPI / Fractional Scaling:**
-   - Always normalize coordinates between logical Wayland surface space and physical PipeWire/screencopy pixel buffers using the active `wl_output` scale factor.
+   - Always normalize coordinates between logical Wayland surface space and physical PipeWire/screencopy pixel buffers.
 4. **Concurrency & Performance:**
    - Keep `PaddleOCR` loaded in a persistent background worker thread/process—never re-initialize the model per capture.
    - Overlay rendering must never block the UI thread; drop stale frames if `ocr_capture` is spammed faster than CPU inference completes.
@@ -112,5 +112,5 @@ Before marking any milestone complete, verify all critical test cases pass:
 ---
 ## 7. Additional instructions
 - Avoid directly editting `Cargo.toml`. Instead use `cargo add` to let cargo resolve dependencies for you.
-- Use cargo run after every refactoring before moving on. Ensure no unexpected errors are in the way.
+- Use cargo check after every refactoring before moving on. Ensure no unexpected errors are in the way.
 - Whenever a new feature compiles, wait for user response before preceeding.

@@ -160,6 +160,12 @@ impl PaddleOcrEngine {
                         height: (y_max - y_min) as i32,
                         text,
                         confidence,
+                        // Normalized (0.0-1.0) frame-relative coordinates keep the
+                        // overlay independent of absolute logical/physical resolutions.
+                        norm_x: x_min as f32 / width as f32,
+                        norm_y: y_min as f32 / height as f32,
+                        norm_width: (x_max - x_min) as f32 / width as f32,
+                        norm_height: (y_max - y_min) as f32 / height as f32,
                     });
                 }
             }

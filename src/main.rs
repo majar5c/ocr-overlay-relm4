@@ -1,6 +1,7 @@
 mod app;
 mod capture;
 mod config;
+mod coords;
 mod models;
 mod ocr;
 mod overlay;

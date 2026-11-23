@@ -13,6 +13,9 @@ oar-ocr = { version = "0.11.0", features = ["auto-download"] }
 relm4 = "0.11.0"
 xcap = "0.9.10"
 
+[target.'cfg(target_os = "linux")'.dependencies]
+libwayshot = "0.10.0"
+
 [dev-dependencies]
 imageproc = "0.25"
 ab_glyph = "0.2"

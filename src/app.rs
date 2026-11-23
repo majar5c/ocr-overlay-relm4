@@ -222,9 +222,19 @@ impl SimpleComponent for AppModel {
                     let (x, y, _, _) = self.selected_region.unwrap_or((0, 0, 0, 0));
                     match self.ocr_engine.recognize(image_data, x, y, width, height) {
                         Ok(raw_output) => {
-                            let processed = self.pipeline.process(raw_output);
+                            let mut processed = self.pipeline.process(raw_output);
                             self.last_latency_ms = processed.latency_ms;
                             println!("OCR completed in {}ms, detected {} text blocks.", processed.latency_ms, processed.boxes.len());
+
+                            // Convert normalized (0.0-1.0 frame-relative) boxes into
+                            // absolute logical overlay coordinates before rendering.
+                            for b in &mut processed.boxes {
+                                b.x = (b.norm_x * width as f32 + x as f32) as i32;
+                                b.y = (b.norm_y * height as f32 + y as f32) as i32;
+                                b.width = (b.norm_width * width as f32) as i32;
+                                b.height = (b.norm_height * height as f32) as i32;
+                            }
+
                             let _ = self.overlay.emit(OverlayMsg::UpdateOcrResults(processed));
                         }
                         Err(e) => {
