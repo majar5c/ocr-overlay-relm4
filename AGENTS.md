@@ -54,8 +54,8 @@ Agents implementing UI or state logic MUST strictly adhere to these states and t
   1. `start_regional_capture`
   2. `start_fullscreen_capture`
   3. `stop_capture`
-  4. `ocr_capture` (trigger/refresh OCR detection & overlay)
-  5. `ocr_capture_stop` (clear/hide active OCR overlay labels)
+  4. `ocr_capture` (trigger/refresh OCR detection & overlay) (default global keybind: 'Ctrl+[')
+  5. `ocr_capture_stop` (clear/hide active OCR overlay labels) (default global keybind: 'Ctrl+]')
 - **Wayland Implementation Rule:** Do NOT use X11 global key-grabbing libraries (e.g., `pynput`, `XGrabKey`). Implement global shortcuts via **`org.freedesktop.portal.GlobalShortcuts`** (XDG Desktop Portal) AND expose CLI flags / D-Bus methods (e.g., `app --trigger ocr_capture`) so users on compositors without portal support can bind keys directly in their compositor config (Hyprland, Sway, etc.).
 
 ### Page 3: Settings & Processing Pipeline
@@ -83,7 +83,7 @@ Agents implementing UI or state logic MUST strictly adhere to these states and t
    - Fallback: `zwlr_screencopy_manager_v1` for wlroots compositors when single-frame grabs are preferred.
    - **Never** invoke interactive screenshot portals that flash the screen or play shutter sounds on every `ocr_capture` trigger.
 3. **HiDPI / Fractional Scaling:**
-   - Always normalize coordinates between logical Wayland surface space and physical PipeWire/screencopy pixel buffers.
+   - Always normalize coordinates between logical Wayland surface space (where the overlay lies) and physical PipeWire/screencopy pixel buffers.
 4. **Concurrency & Performance:**
    - Keep `PaddleOCR` loaded in a persistent background worker thread/process—never re-initialize the model per capture.
    - Overlay rendering must never block the UI thread; drop stale frames if `ocr_capture` is spammed faster than CPU inference completes.

@@ -11,6 +11,6 @@ use crate::app::AppModel;
 use relm4::RelmApp;
 
 fn main() {
-    let app = RelmApp::new("org.example.ocr_overlay");
+    let app = RelmApp::new("org.majar5c.OcrOverlay");
     app.run::<AppModel>(());
 }

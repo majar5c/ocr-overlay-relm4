@@ -1,10 +1,14 @@
+use crate::capture::ScreenCaptureBackend;
+use crate::config::AppConfig;
+use crate::ocr::PaddleOcrEngine;
+use crate::overlay::{OverlayModel, OverlayMsg, OverlayOutput};
+use crate::pipeline::ProcessingPipeline;
+use ashpd::desktop::global_shortcuts::*;
+use ashpd::desktop::{CreateSessionOptions, Session};
+use ashpd::WindowIdentifier;
+use futures_util::StreamExt;
 use relm4::gtk::prelude::*;
 use relm4::prelude::*;
-use crate::overlay::{OverlayModel, OverlayMsg, OverlayOutput};
-use crate::ocr::PaddleOcrEngine;
-use crate::capture::ScreenCaptureBackend;
-use crate::pipeline::ProcessingPipeline;
-use crate::config::AppConfig;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AppState {
@@ -42,6 +46,7 @@ pub struct AppModel {
     pub ocr_engine: PaddleOcrEngine,
     pub capture_backend: ScreenCaptureBackend,
     pub pipeline: ProcessingPipeline,
+    pub shortcut_session: Option<Session<GlobalShortcuts>>,
 }
 
 #[derive(Debug)]
@@ -53,6 +58,7 @@ pub enum AppMsg {
     OcrCaptureStop,
     CancelSelection,
     RegionSelected(i32, i32, i32, i32),
+    ShortcutsInitialized(Session<GlobalShortcuts>),
 }
 
 #[relm4::component(pub)]
@@ -157,12 +163,13 @@ impl SimpleComponent for AppModel {
     }
 
     fn init(_: (), root: Self::Root, sender: ComponentSender<Self>) -> ComponentParts<Self> {
-        let overlay = OverlayModel::builder()
-            .launch(AppState::Idle)
-            .forward(sender.input_sender(), |output| match output {
+        let overlay = OverlayModel::builder().launch(AppState::Idle).forward(
+            sender.input_sender(),
+            |output| match output {
                 OverlayOutput::RegionSelected(x, y, w, h) => AppMsg::RegionSelected(x, y, w, h),
                 OverlayOutput::CancelSelection => AppMsg::CancelSelection,
-            });
+            },
+        );
 
         let capture_backend = ScreenCaptureBackend::new();
         let config = AppConfig::default();
@@ -179,9 +186,27 @@ impl SimpleComponent for AppModel {
             ocr_engine,
             capture_backend,
             pipeline,
+            shortcut_session: None,
         };
 
         let widgets = view_output!();
+
+        // Spawn the XDG Global Shortcuts registration & event loop on the GLib main context
+        let initialized = std::rc::Rc::new(std::cell::Cell::new(false));
+        let input_sender = sender.input_sender().clone();
+
+        root.connect_map(move |win| {
+            if initialized.replace(true) {
+                return;
+            }
+            let sender_inner = input_sender.clone();
+            let win_inner = win.clone();
+            relm4::spawn_local(async move {
+                if let Err(err) = setup_global_shortcuts(win_inner, sender_inner).await {
+                    eprintln!("Failed to initialize global shortcuts via ashpd: {err}");
+                }
+            });
+        });
 
         ComponentParts { model, widgets }
     }
@@ -206,7 +231,11 @@ impl SimpleComponent for AppModel {
                 let _ = self.overlay.emit(OverlayMsg::ClearOcrResults);
             }
             AppMsg::OcrCapture => {
-                if matches!(self.state, AppState::OcrActive(OcrSubState::Standby) | AppState::OcrActive(OcrSubState::Displaying)) {
+                if matches!(
+                    self.state,
+                    AppState::OcrActive(OcrSubState::Standby)
+                        | AppState::OcrActive(OcrSubState::Displaying)
+                ) {
                     println!("Triggering OCR extraction & pipeline execution...");
                     let capture_result = match self.selected_region {
                         Some((x, y, w, h)) => self.capture_backend.capture_region(x, y, w, h),
@@ -224,7 +253,11 @@ impl SimpleComponent for AppModel {
                         Ok(raw_output) => {
                             let mut processed = self.pipeline.process(raw_output);
                             self.last_latency_ms = processed.latency_ms;
-                            println!("OCR completed in {}ms, detected {} text blocks.", processed.latency_ms, processed.boxes.len());
+                            println!(
+                                "OCR completed in {}ms, detected {} text blocks.",
+                                processed.latency_ms,
+                                processed.boxes.len()
+                            );
 
                             // Convert normalized (0.0-1.0 frame-relative) boxes into
                             // absolute logical overlay coordinates before rendering.
@@ -262,10 +295,71 @@ impl SimpleComponent for AppModel {
                 self.main_window.set_visible(true);
                 self.state = AppState::OcrActive(OcrSubState::Standby);
             }
+            AppMsg::ShortcutsInitialized(session) => {
+                println!("Global shortcuts registered via XDG Portal.");
+                self.shortcut_session = Some(session);
+            }
         }
 
         if old_state != self.state {
             let _ = self.overlay.emit(OverlayMsg::UpdateOverlay(self.state));
         }
     }
+}
+
+async fn setup_global_shortcuts(
+    window: gtk::Window,
+    sender: relm4::Sender<AppMsg>,
+) -> ashpd::Result<()> {
+    let _ = ashpd::register_host_app("org.majar5c.OcrOverlay".try_into()?).await.expect("Should find the App ID");
+    let portal = GlobalShortcuts::new().await?;
+    let session = portal
+        .create_session(CreateSessionOptions::default())
+        .await?;
+    // let session = portal.create_session().await?;
+    // Define shortcuts using XDG shortcut syntax (e.g., "<Control><Alt>o")
+    let shortcuts = [
+        NewShortcut::new("ocr_capture", "Trigger OCR Capture").preferred_trigger("<Control><Alt>o"),
+        NewShortcut::new("ocr_capture_stop", "Clear OCR Overlay")
+            .preferred_trigger("<Control><Alt>c"),
+    ];
+
+    // Convert the GTK4 Window into a portal WindowIdentifier
+    let identifier = WindowIdentifier::from_native(&window).await;
+
+    // Bind shortcuts (prompts the user/compositor on first run if required)
+    let request = portal
+        .bind_shortcuts(&session, &shortcuts, identifier.as_ref(), Default::default())
+        .await?;
+
+    let response = request.response()?;
+    for shortcut in response.shortcuts() {
+        println!(
+            "Bound shortcut: id='{}', trigger='{}'",
+            shortcut.id(),
+            shortcut.trigger_description()
+        );
+    }
+
+    // Listen to the activation stream BEFORE storing the session
+    let mut activated_stream = portal.receive_activated().await?;
+
+    // Send the session to AppModel so it is not dropped when this task yields/finishes
+    let _ = sender.send(AppMsg::ShortcutsInitialized(session));
+
+    while let Some(event) = activated_stream.next().await {
+        match event.shortcut_id() {
+            "ocr_capture" => {
+                let _ = sender.send(AppMsg::OcrCapture);
+            }
+            "ocr_capture_stop" => {
+                let _ = sender.send(AppMsg::OcrCaptureStop);
+            }
+            other => {
+                println!("Unhandled global shortcut ID: {other}");
+            }
+        }
+    }
+
+    Ok(())
 }

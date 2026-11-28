@@ -68,7 +68,7 @@ impl SimpleComponent for OverlayModel {
 
         // 2. Load a CssProvider with transparent background
         let provider = gtk::CssProvider::new();
-        provider.load_from_data(
+        provider.load_from_string(
             "window.transparent-window { background-color: transparent; background-image: none; }",
         );
 
@@ -182,16 +182,6 @@ impl SimpleComponent for OverlayModel {
                                 );
                                 cr.fill().unwrap();
 
-                                cr.set_source_rgba(0.2, 0.8, 0.4, 0.95);
-                                cr.set_line_width(1.5);
-                                cr.rectangle(
-                                    b.x as f64,
-                                    b.y as f64,
-                                    b.width as f64,
-                                    b.height as f64,
-                                );
-                                cr.stroke().unwrap();
-
                                 cr.set_source_rgba(1.0, 1.0, 1.0, 1.0);
                                 cr.select_font_face(
                                     "Sans",
@@ -199,7 +189,7 @@ impl SimpleComponent for OverlayModel {
                                     cairo::FontWeight::Bold,
                                 );
                                 cr.set_font_size(13.0);
-                                cr.move_to((b.x + 8) as f64, (b.y + 22) as f64);
+                                cr.move_to((b.x+3) as f64, (b.y+15) as f64);
                                 let _ = cr.show_text(&b.text);
                             }
                         } else {
