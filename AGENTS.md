@@ -1,7 +1,7 @@
 # AGENTS.md — Wayland Real-Time OCR Overlay Application
 
 ## 1. Project Overview
-This project is a Linux Wayland desktop overlay application that performs on-demand or real-time OCR extraction (defaulting to `PaddleOCR` on CPU) and renders semi-transparent text labels directly over detected screen regions, with pluggable post-processing pipelines (translation, TTS, clipboard).
+This project is a Linux Wayland desktop overlay application that performs on-demand or real-time OCR extraction (defaulting to `PaddleOCR` on CPU) and renders semi-transparent text labels directly over detected screen regions, with pluggable post-processing pipelines (translation, TTS, clipboard). The app ID can be `org.majar.ocr_overlay`.
 
 ### Target Environment
 - **OS / Display Server:** Linux on Wayland (primary support: wlroots-based compositors like Sway/Hyprland and KDE Plasma 6; graceful fallback for GNOME).
@@ -56,7 +56,7 @@ Agents implementing UI or state logic MUST strictly adhere to these states and t
   3. `stop_capture`
   4. `ocr_capture` (trigger/refresh OCR detection & overlay)
   5. `ocr_capture_stop` (clear/hide active OCR overlay labels)
-- **Wayland Implementation Rule:** Do NOT use X11 global key-grabbing libraries (e.g., `pynput`, `XGrabKey`). Implement global shortcuts via **`org.freedesktop.portal.GlobalShortcuts`** (XDG Desktop Portal) AND expose CLI flags / D-Bus methods (e.g., `app --trigger ocr_capture`) so users on compositors without portal support can bind keys directly in their compositor config (Hyprland, Sway, etc.).
+- **Wayland Implementation Rule:** Expose actions of the applications using the application ID for universal global shortcuts implementation
 
 ### Page 3: Settings & Processing Pipeline
 - **OCR Engine Config:**
@@ -111,6 +111,6 @@ Before marking any milestone complete, verify all critical test cases pass:
 
 ---
 ## 7. Additional instructions
-- Avoid directly editting `Cargo.toml`. Instead use `cargo add` to let cargo resolve dependencies for you.
+- If you have trouble resolving package conflicts, avoid directly editting `Cargo.toml`. Instead use `cargo add` to let cargo resolve dependencies for you.
 - Use cargo check after every refactoring before moving on. Ensure no unexpected errors are in the way.
 - Whenever a new feature compiles, wait for user response before preceeding.

@@ -1,10 +1,15 @@
+use crate::actions::{
+    AppActions, OcrCaptureAction, OcrCaptureStopAction, StartFullscreenCaptureAction,
+    StartRegionalCaptureAction, StopCaptureAction, format_action_tooltip,
+};
+use crate::capture::ScreenCaptureBackend;
+use crate::config::AppConfig;
+use crate::ocr::PaddleOcrEngine;
+use crate::overlay::{OverlayModel, OverlayMsg, OverlayOutput};
+use crate::pipeline::ProcessingPipeline;
+use relm4::actions::ActionName;
 use relm4::gtk::prelude::*;
 use relm4::prelude::*;
-use crate::overlay::{OverlayModel, OverlayMsg, OverlayOutput};
-use crate::ocr::PaddleOcrEngine;
-use crate::capture::ScreenCaptureBackend;
-use crate::pipeline::ProcessingPipeline;
-use crate::config::AppConfig;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AppState {
@@ -42,6 +47,8 @@ pub struct AppModel {
     pub ocr_engine: PaddleOcrEngine,
     pub capture_backend: ScreenCaptureBackend,
     pub pipeline: ProcessingPipeline,
+    pub config: AppConfig,
+    pub actions: AppActions,
 }
 
 #[derive(Debug)]
@@ -113,23 +120,32 @@ impl SimpleComponent for AppModel {
 
                     gtk::Button {
                         set_label: "Regional Capture",
+                        set_action_name: Some(&StartRegionalCaptureAction::action_name()),
                         #[watch]
-                        set_sensitive: model.state == AppState::Idle,
-                        connect_clicked => AppMsg::StartRegionalCapture,
+                        set_tooltip_text: Some(&format_action_tooltip(
+                            "Regional Capture",
+                            &model.config.shortcuts.start_regional_capture,
+                        )),
                     },
 
                     gtk::Button {
                         set_label: "Full-Screen Capture",
+                        set_action_name: Some(&StartFullscreenCaptureAction::action_name()),
                         #[watch]
-                        set_sensitive: model.state == AppState::Idle,
-                        connect_clicked => AppMsg::StartFullscreenCapture,
+                        set_tooltip_text: Some(&format_action_tooltip(
+                            "Full-Screen Capture",
+                            &model.config.shortcuts.start_fullscreen_capture,
+                        )),
                     },
 
                     gtk::Button {
                         set_label: "Stop Capture",
+                        set_action_name: Some(&StopCaptureAction::action_name()),
                         #[watch]
-                        set_sensitive: matches!(model.state, AppState::OcrActive(_)),
-                        connect_clicked => AppMsg::StopCapture,
+                        set_tooltip_text: Some(&format_action_tooltip(
+                            "Stop Capture",
+                            &model.config.shortcuts.stop_capture,
+                        )),
                     },
                 },
 
@@ -141,15 +157,21 @@ impl SimpleComponent for AppModel {
 
                     gtk::Button {
                         set_label: "Trigger OCR",
+                        set_action_name: Some(&OcrCaptureAction::action_name()),
                         #[watch]
-                        set_sensitive: matches!(model.state, AppState::OcrActive(OcrSubState::Standby)),
-                        connect_clicked => AppMsg::OcrCapture,
+                        set_tooltip_text: Some(&format_action_tooltip(
+                            "Trigger OCR",
+                            &model.config.shortcuts.ocr_capture,
+                        )),
                     },
                     gtk::Button {
                         set_label: "Clear Overlay",
+                        set_action_name: Some(&OcrCaptureStopAction::action_name()),
                         #[watch]
-                        set_sensitive: matches!(model.state, AppState::OcrActive(OcrSubState::Displaying)),
-                        connect_clicked => AppMsg::OcrCaptureStop,
+                        set_tooltip_text: Some(&format_action_tooltip(
+                            "Clear Overlay",
+                            &model.config.shortcuts.ocr_capture_stop,
+                        )),
                     },
                 }
             }
@@ -167,7 +189,8 @@ impl SimpleComponent for AppModel {
         let capture_backend = ScreenCaptureBackend::new();
         let config = AppConfig::default();
         let ocr_engine = PaddleOcrEngine::new(config.clone());
-        let pipeline = ProcessingPipeline::new(config);
+        let pipeline = ProcessingPipeline::new(config.clone());
+        let actions = AppActions::register(&sender, &config.shortcuts);
 
         let model = AppModel {
             state: AppState::Idle,
@@ -179,6 +202,8 @@ impl SimpleComponent for AppModel {
             ocr_engine,
             capture_backend,
             pipeline,
+            config,
+            actions,
         };
 
         let widgets = view_output!();
@@ -190,20 +215,26 @@ impl SimpleComponent for AppModel {
         let old_state = self.state;
         match msg {
             AppMsg::StartRegionalCapture => {
-                println!("Starting Regional Capture");
-                self.main_window.set_visible(false);
-                self.state = AppState::RegionSelecting;
+                if self.state == AppState::Idle {
+                    println!("Starting Regional Capture");
+                    self.main_window.set_visible(false);
+                    self.state = AppState::RegionSelecting;
+                }
             }
             AppMsg::StartFullscreenCapture => {
-                println!("Starting Full-Screen Capture");
-                self.selected_region = None;
-                self.state = AppState::OcrActive(OcrSubState::Standby);
+                if self.state == AppState::Idle {
+                    println!("Starting Full-Screen Capture");
+                    self.selected_region = None;
+                    self.state = AppState::OcrActive(OcrSubState::Standby);
+                }
             }
             AppMsg::StopCapture => {
-                println!("Stopping Capture");
-                self.main_window.set_visible(true);
-                self.state = AppState::Idle;
-                let _ = self.overlay.emit(OverlayMsg::ClearOcrResults);
+                if matches!(self.state, AppState::OcrActive(_)) {
+                    println!("Stopping Capture");
+                    self.main_window.set_visible(true);
+                    self.state = AppState::Idle;
+                    let _ = self.overlay.emit(OverlayMsg::ClearOcrResults);
+                }
             }
             AppMsg::OcrCapture => {
                 if matches!(self.state, AppState::OcrActive(OcrSubState::Standby) | AppState::OcrActive(OcrSubState::Displaying)) {
@@ -265,6 +296,7 @@ impl SimpleComponent for AppModel {
         }
 
         if old_state != self.state {
+            self.actions.sync_state(self.state);
             let _ = self.overlay.emit(OverlayMsg::UpdateOverlay(self.state));
         }
     }
