@@ -141,9 +141,9 @@ impl SimpleComponent for OverlayModel {
                                     cairo::FontWeight::Bold,
                                 );
                                 cr.set_font_size(13.0);
-                                let text_y = if ry > 24.0 { ry - 8.0 } else { ry + 20.0 };
-                                cr.move_to(rx + 6.0, text_y);
-                                let _ = cr.show_text(&dim_text);
+
+                                // Centered inside the selection rectangle
+                                draw_centered_text(cr, &dim_text, rx, ry, rw, rh);
                             }
                         } else {
                             // Fullscreen dark tint when not dragging yet
@@ -151,7 +151,7 @@ impl SimpleComponent for OverlayModel {
                             cr.rectangle(0.0, 0.0, width as f64, height as f64);
                             cr.fill().unwrap();
 
-                            // Instruction prompt at top center (white text)
+                            // Instruction prompt centered horizontally at top
                             let hint = "Click and drag to select region • Press Esc to cancel";
                             cr.set_source_rgba(1.0, 1.0, 1.0, 0.9);
                             cr.select_font_face(
@@ -161,9 +161,7 @@ impl SimpleComponent for OverlayModel {
                             );
                             cr.set_font_size(15.0);
 
-                            let w_f = width as f64;
-                            cr.move_to(w_f / 2.0 - 180.0, 40.0);
-                            let _ = cr.show_text(hint);
+                            draw_centered_text(cr, hint, 0.0, 20.0, width as f64, 30.0);
                         }
                     }
                     AppState::OcrActive(OcrSubState::Standby) => {
@@ -173,13 +171,13 @@ impl SimpleComponent for OverlayModel {
                         // Render OCR results bounding boxes and text
                         if let Some(ref output) = st.ocr_output {
                             for b in &output.boxes {
+                                let bx = b.x as f64;
+                                let by = b.y as f64;
+                                let bw = b.width as f64;
+                                let bh = b.height as f64;
+
                                 cr.set_source_rgba(0.08, 0.08, 0.08, 0.88);
-                                cr.rectangle(
-                                    b.x as f64,
-                                    b.y as f64,
-                                    b.width as f64,
-                                    b.height as f64,
-                                );
+                                cr.rectangle(bx, by, bw, bh);
                                 cr.fill().unwrap();
 
                                 cr.set_source_rgba(1.0, 1.0, 1.0, 1.0);
@@ -189,8 +187,8 @@ impl SimpleComponent for OverlayModel {
                                     cairo::FontWeight::Bold,
                                 );
                                 cr.set_font_size(13.0);
-                                cr.move_to((b.x + 8) as f64, (b.y + 22) as f64);
-                                let _ = cr.show_text(&b.text);
+
+                                draw_centered_text(cr, &b.text, bx, by, bw, bh);
                             }
                         } else {
                             // Fallback placeholder if no results yet
@@ -210,13 +208,19 @@ impl SimpleComponent for OverlayModel {
                                 cairo::FontWeight::Bold,
                             );
                             cr.set_font_size(14.0);
-                            cr.move_to(80.0, 95.0);
-                            let _ = cr.show_text("Trigger OCR to extract text");
+
+                            draw_centered_text(
+                                cr,
+                                "Trigger OCR to extract text",
+                                60.0,
+                                60.0,
+                                320.0,
+                                60.0,
+                            );
                         }
                     }
                 }
             });
-
         let drag = gtk::GestureDrag::new();
 
         let sender_b = sender.clone();
@@ -361,6 +365,16 @@ impl SimpleComponent for OverlayModel {
                 }
             }
         }
+    }
+}
+
+fn draw_centered_text(cr: &cairo::Context, text: &str, rx: f64, ry: f64, rw: f64, rh: f64) {
+    if let Ok(extents) = cr.text_extents(text) {
+        // let tx = rx + (rw - extents.width()) / 2.0 - extents.x_bearing();
+        let tx = rx + 10.0;
+        let ty = ry + (rh - extents.height()) / 2.0 - extents.y_bearing();
+        cr.move_to(tx, ty);
+        let _ = cr.show_text(text);
     }
 }
 
